@@ -1,0 +1,63 @@
+[worldserver]
+
+###################################################################################################
+# DELEGATED
+#
+#    GM commands for ordinary players. Each has its own switch, all off by default.
+#    `.reload config` applies a change. GM accounts keep their own commands either way.
+###################################################################################################
+
+#
+#    Delegated.ChangeRace.Enable       .changerace        a new race, chosen at the character selection screen
+#    Delegated.ChangeFaction.Enable    .changefaction     a new faction, chosen there too
+#    Delegated.ChangeName.Enable       .changename        a new name, chosen there too
+#    Delegated.ChangeClass.Enable      .changeclass mage  a new class, from the next login on
+#        Default:     0 - (Off)
+#                     1 - (On)
+#
+
+Delegated.ChangeRace.Enable = 0
+Delegated.ChangeFaction.Enable = 0
+Delegated.ChangeName.Enable = 0
+Delegated.ChangeClass.Enable = 0
+
+#
+#    Delegated.ChangeRace.Cost
+#    Delegated.ChangeFaction.Cost
+#    Delegated.ChangeName.Cost
+#    Delegated.ChangeClass.Cost
+#        Description: Price in copper (10000 = 1 gold, 0 = free). Race, faction and name are paid when asked for and not refunded;
+#                     the class is paid when it changes.
+#        Default:     0
+#
+
+Delegated.ChangeRace.Cost = 0
+Delegated.ChangeFaction.Cost = 0
+Delegated.ChangeName.Cost = 0
+Delegated.ChangeClass.Cost = 0
+
+#
+#    Delegated.Respawn.Enable          .respawn           brings the selected dead creature back
+#    Delegated.Appear.Enable           .appear Name       takes you to a player
+#    Delegated.Summon.Enable           .summon Name       brings a player to you, without asking them
+#        Description: The GM commands themselves, with all their own checks (players can not use them on a GM account).
+#        Default:     0 - (Off)
+#                     1 - (On)
+#
+
+Delegated.Respawn.Enable = 0
+Delegated.Appear.Enable = 0
+Delegated.Summon.Enable = 0
+
+#
+#    Delegated.FastHome.Enable         .fast home         takes you to FastHome.Place
+#    Delegated.FastArena.Enable        .fast arena        takes you to FastArena.Place
+#        Description: Not in combat, in flight or in a battleground. A place is a name from the table game_tele (the names `.tele` knows).
+#        Default:     0 - (Off)
+#                     1 - (On)
+#
+
+Delegated.FastHome.Enable = 0
+Delegated.FastHome.Place = "Dalaran"
+Delegated.FastArena.Enable = 0
+Delegated.FastArena.Place = "TheGreatArena"
