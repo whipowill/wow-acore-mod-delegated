@@ -18,6 +18,10 @@ An AzerothCore module that gives ordinary players a few GM commands. Each one ha
 .respawn           // bring the selected dead creature back
 .appear Name       // go to a player
 .summon Name       // bring a player to you
+.tele Place        // go to any place the game has a name for
+
+.delegated help        // list the commands that are switched on
+.delegated reset Name  // for GMs: end the cooldowns of a player
 ```
 
 ## Changing class
@@ -29,7 +33,9 @@ Only the classes your race can normally be are offered. Nobody can become a Deat
 ## Notes
 
 - `.fast` does not work in combat, in flight or in a battleground. The two places are names from the `game_tele` table, the same ones `.tele` knows.
-- `.respawn`, `.appear` and `.summon` are the GM commands themselves, so all their usual rules apply. Players can not use them on a GM account.
+- `.respawn`, `.appear`, `.summon` and `.tele` are the GM commands themselves, so all their usual rules apply. Players can not use them on a GM account.
+- `.appear`, `.summon` and `.tele` can each be used once per hour by a character. The wait can be changed in the config, and a try that fails does not count.
+- `.tele` does not take players to GM Island, the jails and unfinished maps. Both lists are in the config.
 - `.summon` does not ask the other player first.
 
 ## License

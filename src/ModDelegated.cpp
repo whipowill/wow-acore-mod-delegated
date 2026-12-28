@@ -2,7 +2,9 @@
 //
 //   .changerace  .changefaction  .changename      the GM commands `.character changerace / changefaction / rename`, for yourself (done at the character selection screen)
 //   .changeclass <class>                          has no GM counterpart: done here, when you log out
-//   .respawn  .appear  .summon                    the GM commands themselves: the switch only lets players use them (see DelegatedAccess)
+//   .respawn  .appear  .summon  .tele             the GM commands themselves: the switch only lets players use them; all but respawn with a cooldown (see DelegatedAccess)
+//   .delegated help                               lists the commands that are switched on, with their price and cooldown
+//   .delegated reset [player]                     for GMs: that player's cooldowns are over
 //   .fast home  .fast arena                       to a fixed place, named in the config (took the place of the module mod-quick-teleport)
 #include "ModDelegated.h"
 #include "AllCommandScript.h"
@@ -10,8 +12,10 @@
 #include "Chat.h"
 #include "CommandScript.h"
 #include "Config.h"
+#include "GameTime.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"
@@ -20,8 +24,13 @@
 #include "RBAC.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "StringFormat.h"
+#include "StringConvert.h"
+#include "Tokenize.h"
+#include "Util.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <string>
 #include <unordered_map>
@@ -42,6 +51,12 @@ namespace
     };
 
     std::unordered_map<ObjectGuid, uint8> s_newClass;           // asked for, done at the next logout
+    // the commands with a cooldown: the core's name (".tele" is short for its ".teleport"), what players type, the name in the config
+    struct Limited { char const* core; char const* shown; char const* key; };
+    constexpr Limited LIMITED[] = { { "appear", ".appear", "Appear" }, { "summon", ".summon", "Summon" }, { "teleport", ".tele", "Tele" } };
+    constexpr std::size_t SUMMON = 1, TELE = 2;
+
+    std::unordered_map<ObjectGuid, std::array<time_t, std::size(LIMITED)>> s_lastUse;   // when each last worked; kept over a logout, not over a server restart
     std::unordered_map<ObjectGuid, std::string> s_notDone;      // why it was not done, told at the next login
 
     bool Allowed(std::string const& name) { return sConfigMgr->GetOption<bool>("Delegated." + name + ".Enable", false); }
@@ -123,6 +138,20 @@ namespace
         if (cost)
             handler->PSendSysMessage("{} copper was charged; it is not refunded if you cancel.", cost);
         return true;
+    }
+
+    // Is this place closed to players? Listed by name or by map. Names are compared as they are in game_tele, so a short form does not get around it.
+    bool ClosedPlace(GameTele const* tele)
+    {
+        std::string const names = sConfigMgr->GetOption<std::string>("Delegated.Tele.NotTo", "GMIsland Prison JailOfficial JailAlliance JailHorde");
+        std::string const maps = sConfigMgr->GetOption<std::string>("Delegated.Tele.NotToMaps", "13 25 35 37 44 169");
+        for (std::string_view name : Acore::Tokenize(names, ' ', false))
+            if (StringEqualI(name, tele->name))
+                return true;
+        for (std::string_view map : Acore::Tokenize(maps, ' ', false))
+            if (Acore::StringTo<uint32>(map) == tele->mapId)
+                return true;
+        return false;
     }
 
     // .fast home / .fast arena: the place is a name from the table game_tele, the one `.tele` uses
@@ -279,8 +308,15 @@ public:
             { "home",  HandleFastHome,  SEC_PLAYER, Console::No },
             { "arena", HandleFastArena, SEC_PLAYER, Console::No },
         };
+        static ChatCommandTable delegatedTable =
+        {
+            { "",      HandleHelp,  SEC_PLAYER,     Console::Yes },
+            { "help",  HandleHelp,  SEC_PLAYER,     Console::Yes },
+            { "reset", HandleReset, SEC_GAMEMASTER, Console::Yes },
+        };
         static ChatCommandTable commandTable =
         {
+            { "delegated", delegatedTable },
             { "fast", fastTable },
             { "changerace",    HandleChangeRace,    SEC_PLAYER, Console::No },
             { "changefaction", HandleChangeFaction, SEC_PLAYER, Console::No },
@@ -288,6 +324,84 @@ public:
             { "changeclass",   HandleChangeClass,   SEC_PLAYER, Console::No },
         };
         return commandTable;
+    }
+
+    // Only what is switched on, so nobody is told about a command that then refuses.
+    static bool HandleHelp(ChatHandler* handler)
+    {
+        struct Line { char const* key; char const* text; };
+        constexpr Line LINES[] =
+        {
+            { "ChangeRace",    ".changerace - choose a new race at the character selection screen" },
+            { "ChangeFaction", ".changefaction - choose a new faction there" },
+            { "ChangeName",    ".changename - choose a new name there" },
+            { "ChangeClass",   ".changeclass <class> - be another class from your next login on" },
+            { "FastHome",      ".fast home - travel to the home town" },
+            { "FastArena",     ".fast arena - travel to the arena" },
+            { "Respawn",       ".respawn - bring the selected dead creature back" },
+            { "Appear",        ".appear <player> - go to a player" },
+            { "Summon",        ".summon <player> - bring a player to you" },
+            { "Tele",          ".tele <place> - go to a place by name" },
+        };
+
+        WorldSession const* session = handler->GetSession();
+        bool const gm = !session || session->GetSecurity() > SEC_PLAYER;            // no cooldowns for them
+        auto const used = session && session->GetPlayer() ? s_lastUse.find(session->GetPlayer()->GetGUID()) : s_lastUse.end();
+        time_t const now = GameTime::GetGameTime().count();
+        bool any = false, change = false;
+        for (Line const& line : LINES)
+        {
+            std::string const key = line.key;
+            if (!Allowed(key))
+                continue;
+            if (!any)
+                handler->SendSysMessage("Commands you can use:");
+            any = true;
+
+            std::string text = line.text;
+            if (key.starts_with("Change"))
+            {
+                change = true;
+                if (uint32 const cost = Cost(key))
+                    text += cost % GOLD ? Acore::StringFormat(" (costs {} copper)", cost) : Acore::StringFormat(" (costs {} gold)", cost / GOLD);
+            }
+            for (std::size_t i = 0; i < std::size(LIMITED) && !gm; ++i)
+                if (key == LIMITED[i].key)
+                    if (uint32 const wait = sConfigMgr->GetOption<uint32>("Delegated." + key + ".Cooldown", 3600))
+                    {
+                        time_t const ready = used != s_lastUse.end() ? used->second[i] + time_t(wait) : 0;
+                        text += now < ready ? Acore::StringFormat(" (ready in {})", secsToTimeString(ready - now)) : Acore::StringFormat(" (once every {}, ready now)", secsToTimeString(wait));
+                    }
+            handler->SendSysMessage(text);
+        }
+        if (!any)
+            handler->SendSysMessage("No player commands are switched on here.");
+        if (change)
+            handler->SendSysMessage("Changed your mind? Add the word cancel before you log out, for example: .changename cancel");
+        if (gm)
+            handler->SendSysMessage("For Game Masters: .delegated reset <player> - end that player's cooldowns");
+        return true;
+    }
+
+    // a name (also of somebody offline), or else the selected player
+    static bool HandleReset(ChatHandler* handler, Optional<PlayerIdentifier> who)
+    {
+        if (!who)
+            who = PlayerIdentifier::FromTargetOrSelf(handler);
+        if (!who)
+        {
+            handler->SendErrorMessage("Usage: .delegated reset <player>   (or select the player first)");
+            return false;
+        }
+        if (!s_lastUse.erase(who->GetGUID()))
+        {
+            handler->PSendSysMessage("{} has no cooldown running.", who->GetName());
+            return true;
+        }
+        handler->PSendSysMessage("{} can use .appear, .summon and .tele again right away.", who->GetName());
+        if (Player* player = who->GetConnectedPlayer(); player && (!handler->GetSession() || handler->GetSession()->GetPlayer() != player))
+            ChatHandler(player->GetSession()).SendSysMessage("A Game Master has reset your cooldowns: you can use the travel commands again.");
+        return true;
     }
 
     static bool HandleFastHome(ChatHandler* handler) { return GoFast(handler, "FastHome"); }
@@ -373,24 +487,93 @@ public:
     }
 };
 
-// .respawn / .appear / .summon stay the core's own commands, checks included. The core asks this hook whether somebody may see and use a command: false = yes, whatever the rank.
+// .respawn / .appear / .summon / .tele stay the core's own commands, checks included. The core asks this hook whether somebody may see and use a command: false = yes, whatever the rank.
 class DelegatedAccess : public AllCommandScript
 {
 public:
-    DelegatedAccess() : AllCommandScript("DelegatedAccess", { ALLCOMMANDHOOK_ON_BEFORE_IS_INVOKER_VISIBLE }) { }
+    DelegatedAccess() : AllCommandScript("DelegatedAccess", { ALLCOMMANDHOOK_ON_TRY_EXECUTE_COMMAND, ALLCOMMANDHOOK_ON_BEFORE_IS_INVOKER_VISIBLE }) { }
 
-    bool OnBeforeIsInvokerVisible(std::string /*name*/, Acore::Impl::ChatCommands::CommandPermissions permissions, ChatHandler const& who) override
+    // The cooldown of .appear, .summon and .tele, players only. The command is run from here, so that one that fails (wrong name, not allowed there) does not count.
+    bool OnTryExecuteCommand(ChatHandler& handler, std::string_view cmdStr) override
+    {
+        if (_running || handler.IsConsole() || handler.GetSession()->GetSecurity() > SEC_PLAYER || !handler.GetSession()->GetPlayer())
+            return true;
+
+        // which command is it? The core also takes short forms (".app Name"), so let it work out the full name
+        std::string_view const word = cmdStr.substr(0, cmdStr.find(' '));
+        std::vector<std::string> const full = Acore::ChatCommands::GetAutoCompletionsFor(handler, std::string(word) + " x");
+        if (full.size() != 1)
+            return true;
+        auto const itr = std::find_if(std::begin(LIMITED), std::end(LIMITED), [&](Limited const& l) { return full[0] == std::string(l.core) + " x"; });
+        if (itr == std::end(LIMITED))
+            return true;
+        std::size_t const which = itr - std::begin(LIMITED);
+
+        Player* player = handler.GetSession()->GetPlayer();
+        std::string_view rest = cmdStr.substr(word.size());     // what follows the command: read the way the command itself does it, links in chat too
+        rest.remove_prefix(std::min(rest.find_first_not_of(' '), rest.size()));
+        if (which == TELE)
+        {
+            GameTele const* tele = nullptr;
+            if (!rest.empty() && Acore::Impl::ChatCommands::ArgInfo<GameTele const*>::TryConsume(tele, &handler, rest) && tele && ClosedPlace(tele))
+            {
+                handler.SendSysMessage("That place is closed to travelers.");
+                return false;
+            }
+        }
+
+        uint32 const wait = sConfigMgr->GetOption<uint32>(std::string("Delegated.") + itr->key + ".Cooldown", 3600);
+        if (!wait)
+            return true;
+
+        ObjectGuid const guid = player->GetGUID();
+        time_t const now = GameTime::GetGameTime().count();
+        if (auto const used = s_lastUse.find(guid); used != s_lastUse.end() && now < used->second[which] + time_t(wait))
+        {
+            handler.PSendSysMessage("You can use {} again in {}.", itr->shown, secsToTimeString(used->second[which] + wait - now));
+            return false;
+        }
+
+        ObjectGuid traveler = guid;                             // who should be on the way afterwards
+        if (which == SUMMON)
+        {
+            PlayerIdentifier named;
+            if (rest.empty())
+            {
+                Optional<PlayerIdentifier> const selected = PlayerIdentifier::FromTarget(&handler);
+                traveler = selected ? selected->GetGUID() : ObjectGuid::Empty;
+            }
+            else
+                traveler = Acore::Impl::ChatCommands::ArgInfo<PlayerIdentifier>::TryConsume(named, &handler, rest) ? named.GetGUID() : ObjectGuid::Empty;
+        }
+
+        handler.SetSentErrorMessage(true);                      // the core clears it when it runs the command and sets it again when that fails
+        _running = true;
+        Acore::ChatCommands::TryExecuteCommand(handler, cmdStr);
+        _running = false;
+        // The commands do not notice when the journey itself is refused (a disabled dungeon, say): then nobody is on the way. Somebody offline is just moved.
+        Player* moved = ObjectAccessor::FindConnectedPlayer(traveler);
+        if (!handler.HasSentErrorMessage() && (moved ? moved->IsBeingTeleported() : which == SUMMON))
+            s_lastUse[guid][which] = now;                       // a new entry starts at 0 for the others
+        return false;                                           // done already
+    }
+
+    // By name, not by permission: the core replaces the permission with the rank in the world table `command`, if the command is listed there.
+    // Only `.tele <place>` itself is "teleport": add, del, name and group have longer names.
+    bool OnBeforeIsInvokerVisible(std::string name, Acore::Impl::ChatCommands::CommandPermissions /*permissions*/, ChatHandler const& who) override
     {
         if (who.IsConsole())
             return true;
-        switch (permissions.RequiredLevel)
-        {
-            case rbac::RBAC_PERM_COMMAND_RESPAWN: return !Allowed("Respawn");
-            case rbac::RBAC_PERM_COMMAND_APPEAR:  return !Allowed("Appear");
-            case rbac::RBAC_PERM_COMMAND_SUMMON:  return !Allowed("Summon");
-            default:                              return true;
-        }
+        if (name == "respawn")
+            return !Allowed("Respawn");
+        for (Limited const& l : LIMITED)
+            if (name == l.core)
+                return !Allowed(l.key);
+        return true;
     }
+
+private:
+    bool _running = false;
 };
 
 void AddDelegatedScripts()

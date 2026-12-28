@@ -40,6 +40,7 @@ Delegated.ChangeClass.Cost = 0
 #    Delegated.Respawn.Enable          .respawn           brings the selected dead creature back
 #    Delegated.Appear.Enable           .appear Name       takes you to a player
 #    Delegated.Summon.Enable           .summon Name       brings a player to you, without asking them
+#    Delegated.Tele.Enable             .tele Place        takes you to any place the game has a name for
 #        Description: The GM commands themselves, with all their own checks (players can not use them on a GM account).
 #        Default:     0 - (Off)
 #                     1 - (On)
@@ -48,6 +49,33 @@ Delegated.ChangeClass.Cost = 0
 Delegated.Respawn.Enable = 0
 Delegated.Appear.Enable = 0
 Delegated.Summon.Enable = 0
+Delegated.Tele.Enable = 0
+
+#
+#    Delegated.Appear.Cooldown
+#    Delegated.Summon.Cooldown
+#    Delegated.Tele.Cooldown
+#        Description: Seconds before the same character can use the command again (3600 = once per hour, 0 = no wait).
+#                     Each command has its own wait. A try that fails does not count, a server restart clears it. Not for GM accounts.
+#                     A GM ends the waits of a player with `.delegated reset Name`.
+#        Default:     3600
+#
+
+Delegated.Appear.Cooldown = 3600
+Delegated.Summon.Cooldown = 3600
+Delegated.Tele.Cooldown = 3600
+
+#
+#    Delegated.Tele.NotTo
+#    Delegated.Tele.NotToMaps
+#        Description: Where players can not go with `.tele`: names from the table game_tele, and whole maps by number, with spaces between.
+#                     The maps are ones that were never finished or opened. 571 = Northrend, 609 = the death knights' start, 530 = Outland.
+#        Default:     "GMIsland Prison JailOfficial JailAlliance JailHorde"
+#                     "13 25 35 37 44 169"
+#
+
+Delegated.Tele.NotTo = "GMIsland Prison JailOfficial JailAlliance JailHorde"
+Delegated.Tele.NotToMaps = "13 25 35 37 44 169"
 
 #
 #    Delegated.FastHome.Enable         .fast home         takes you to FastHome.Place
