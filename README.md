@@ -1,6 +1,6 @@
 # Delegated for AzerothCore
 
-An AzerothCore module that gives ordinary players a few GM commands. Each one has its own switch, and all are off by default.
+An AzerothCore module that lets ordinary players do a few things that normally take a Game Master: change their race, faction, name or class, visit a friend, or travel to a fixed place. Each command has its own switch, and all are off by default.
 
 ## Usage
 
@@ -15,12 +15,10 @@ An AzerothCore module that gives ordinary players a few GM commands. Each one ha
 .fast home         // go to the home town named in the config
 .fast arena        // go to the arena named in the config
 
-.respawn           // bring the selected dead creature back
-.appear Name       // go to a player
-.summon Name       // bring a player to you
-.tele Place        // go to any place the game has a name for
+.appear Name       // go to a player, once per hour
+.summon Name       // bring a player to you, once per hour
 
-.delegated help        // list the commands that are switched on
+.delegated help        // list the commands that are switched on, with price and cooldown
 .delegated reset Name  // for GMs: end the cooldowns of a player
 ```
 
@@ -30,14 +28,36 @@ You keep your level, gold, bags, professions, riding, mounts and companions. You
 
 Only the classes your race can normally be are offered. Nobody can become a Death Knight, because they learn their basics in a story zone of their own.
 
-## Notes
+## Install
 
-- `.fast` does not work in combat, in flight or in a battleground. The two places are names from the `game_tele` table, the same ones `.tele` knows.
-- `.respawn`, `.appear`, `.summon` and `.tele` are the GM commands themselves, so all their usual rules apply. Players can not use them on a GM account.
-- `.appear`, `.summon` and `.tele` can each be used once per hour by a character. The wait can be changed in the config, and a try that fails does not count.
-- `.tele` does not take players to GM Island, the jails and unfinished maps. Both lists are in the config.
+Put the folder in `modules/`, re-run CMake and rebuild. There is no SQL to import and no client patch.
+
+## Settings
+
+Copy `conf/Delegated.conf.dist` to `Delegated.conf` and switch on what you want to offer. `.reload config` applies a change.
+
+| Option | Default | |
+|---|---|---|
+| `Delegated.ChangeRace.Enable`, `.ChangeFaction.`, `.ChangeName.`, `.ChangeClass.` | `0` | `1` switches the command on. |
+| `Delegated.ChangeRace.Cost`, `.ChangeFaction.`, `.ChangeName.`, `.ChangeClass.` | `0` | Price in copper: `10000` is 1 gold. |
+| `Delegated.Appear.Enable`, `Delegated.Summon.Enable` | `0` | `1` switches the command on. |
+| `Delegated.Appear.Cooldown`, `Delegated.Summon.Cooldown` | `3600` | Seconds before the same character can use it again. `0` is no wait. |
+| `Delegated.FastHome.Enable`, `Delegated.FastArena.Enable` | `0` | `1` switches the command on. |
+| `Delegated.FastHome.Place`, `Delegated.FastArena.Place` | `Dalaran`, `TheGreatArena` | Where they go: a name from the `game_tele` table. |
+
+## Good to know
+
+- Race, faction and name are paid when you ask for the change, and not refunded if you cancel. The class is paid when it changes.
+- `.fast` does not work in combat, in flight or in a battleground.
+- `.appear` and `.summon` are the GM commands themselves, so all their usual rules apply. Players can not use them on a GM account.
+- The waits of `.appear` and `.summon` are separate. A try that fails does not count, and a server restart clears them.
 - `.summon` does not ask the other player first.
 
 ## License
 
 Released under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0), like most AzerothCore modules.
+
+## External Links
+
+- [AzerothCore](https://github.com/azerothcore/azerothcore-wotlk)
+- [AzerothCore module guide](https://www.azerothcore.org/wiki/create-a-module)

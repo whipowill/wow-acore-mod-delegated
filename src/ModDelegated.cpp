@@ -2,7 +2,7 @@
 //
 //   .changerace  .changefaction  .changename      the GM commands `.character changerace / changefaction / rename`, for yourself (done at the character selection screen)
 //   .changeclass <class>                          has no GM counterpart: done here, when you log out
-//   .respawn  .appear  .summon  .tele             the GM commands themselves: the switch only lets players use them; all but respawn with a cooldown (see DelegatedAccess)
+//   .appear  .summon                              the GM commands themselves: the switch only lets players use them, with a cooldown (see DelegatedAccess)
 //   .delegated help                               lists the commands that are switched on, with their price and cooldown
 //   .delegated reset [player]                     for GMs: that player's cooldowns are over
 //   .fast home  .fast arena                       to a fixed place, named in the config (took the place of the module mod-quick-teleport)
@@ -25,8 +25,6 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringFormat.h"
-#include "StringConvert.h"
-#include "Tokenize.h"
 #include "Util.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -51,10 +49,10 @@ namespace
     };
 
     std::unordered_map<ObjectGuid, uint8> s_newClass;           // asked for, done at the next logout
-    // the commands with a cooldown: the core's name (".tele" is short for its ".teleport"), what players type, the name in the config
+    // the commands with a cooldown: the core's name, what players type, the name in the config
     struct Limited { char const* core; char const* shown; char const* key; };
-    constexpr Limited LIMITED[] = { { "appear", ".appear", "Appear" }, { "summon", ".summon", "Summon" }, { "teleport", ".tele", "Tele" } };
-    constexpr std::size_t SUMMON = 1, TELE = 2;
+    constexpr Limited LIMITED[] = { { "appear", ".appear", "Appear" }, { "summon", ".summon", "Summon" } };
+    constexpr std::size_t SUMMON = 1;
 
     std::unordered_map<ObjectGuid, std::array<time_t, std::size(LIMITED)>> s_lastUse;   // when each last worked; kept over a logout, not over a server restart
     std::unordered_map<ObjectGuid, std::string> s_notDone;      // why it was not done, told at the next login
@@ -140,21 +138,7 @@ namespace
         return true;
     }
 
-    // Is this place closed to players? Listed by name or by map. Names are compared as they are in game_tele, so a short form does not get around it.
-    bool ClosedPlace(GameTele const* tele)
-    {
-        std::string const names = sConfigMgr->GetOption<std::string>("Delegated.Tele.NotTo", "GMIsland Prison JailOfficial JailAlliance JailHorde");
-        std::string const maps = sConfigMgr->GetOption<std::string>("Delegated.Tele.NotToMaps", "13 25 35 37 44 169");
-        for (std::string_view name : Acore::Tokenize(names, ' ', false))
-            if (StringEqualI(name, tele->name))
-                return true;
-        for (std::string_view map : Acore::Tokenize(maps, ' ', false))
-            if (Acore::StringTo<uint32>(map) == tele->mapId)
-                return true;
-        return false;
-    }
-
-    // .fast home / .fast arena: the place is a name from the table game_tele, the one `.tele` uses
+    // .fast home / .fast arena: the place is a name from the table game_tele
     bool GoFast(ChatHandler* handler, std::string const& key)
     {
         Player* player = handler->GetSession()->GetPlayer();
@@ -338,10 +322,8 @@ public:
             { "ChangeClass",   ".changeclass <class> - be another class from your next login on" },
             { "FastHome",      ".fast home - travel to the home town" },
             { "FastArena",     ".fast arena - travel to the arena" },
-            { "Respawn",       ".respawn - bring the selected dead creature back" },
             { "Appear",        ".appear <player> - go to a player" },
             { "Summon",        ".summon <player> - bring a player to you" },
-            { "Tele",          ".tele <place> - go to a place by name" },
         };
 
         WorldSession const* session = handler->GetSession();
@@ -398,7 +380,7 @@ public:
             handler->PSendSysMessage("{} has no cooldown running.", who->GetName());
             return true;
         }
-        handler->PSendSysMessage("{} can use .appear, .summon and .tele again right away.", who->GetName());
+        handler->PSendSysMessage("{} can use .appear and .summon again right away.", who->GetName());
         if (Player* player = who->GetConnectedPlayer(); player && (!handler->GetSession() || handler->GetSession()->GetPlayer() != player))
             ChatHandler(player->GetSession()).SendSysMessage("A Game Master has reset your cooldowns: you can use the travel commands again.");
         return true;
@@ -487,13 +469,13 @@ public:
     }
 };
 
-// .respawn / .appear / .summon / .tele stay the core's own commands, checks included. The core asks this hook whether somebody may see and use a command: false = yes, whatever the rank.
+// .appear / .summon stay the core's own commands, checks included. The core asks this hook whether somebody may see and use a command: false = yes, whatever the rank.
 class DelegatedAccess : public AllCommandScript
 {
 public:
     DelegatedAccess() : AllCommandScript("DelegatedAccess", { ALLCOMMANDHOOK_ON_TRY_EXECUTE_COMMAND, ALLCOMMANDHOOK_ON_BEFORE_IS_INVOKER_VISIBLE }) { }
 
-    // The cooldown of .appear, .summon and .tele, players only. The command is run from here, so that one that fails (wrong name, not allowed there) does not count.
+    // The cooldown of .appear and .summon, players only. The command is run from here, so that one that fails (wrong name, not allowed there) does not count.
     bool OnTryExecuteCommand(ChatHandler& handler, std::string_view cmdStr) override
     {
         if (_running || handler.IsConsole() || handler.GetSession()->GetSecurity() > SEC_PLAYER || !handler.GetSession()->GetPlayer())
@@ -512,15 +494,6 @@ public:
         Player* player = handler.GetSession()->GetPlayer();
         std::string_view rest = cmdStr.substr(word.size());     // what follows the command: read the way the command itself does it, links in chat too
         rest.remove_prefix(std::min(rest.find_first_not_of(' '), rest.size()));
-        if (which == TELE)
-        {
-            GameTele const* tele = nullptr;
-            if (!rest.empty() && Acore::Impl::ChatCommands::ArgInfo<GameTele const*>::TryConsume(tele, &handler, rest) && tele && ClosedPlace(tele))
-            {
-                handler.SendSysMessage("That place is closed to travelers.");
-                return false;
-            }
-        }
 
         uint32 const wait = sConfigMgr->GetOption<uint32>(std::string("Delegated.") + itr->key + ".Cooldown", 3600);
         if (!wait)
@@ -559,13 +532,10 @@ public:
     }
 
     // By name, not by permission: the core replaces the permission with the rank in the world table `command`, if the command is listed there.
-    // Only `.tele <place>` itself is "teleport": add, del, name and group have longer names.
     bool OnBeforeIsInvokerVisible(std::string name, Acore::Impl::ChatCommands::CommandPermissions /*permissions*/, ChatHandler const& who) override
     {
         if (who.IsConsole())
             return true;
-        if (name == "respawn")
-            return !Allowed("Respawn");
         for (Limited const& l : LIMITED)
             if (name == l.core)
                 return !Allowed(l.key);
