@@ -53,6 +53,10 @@ Copy `conf/Delegated.conf.dist` to `Delegated.conf` and switch on what you want 
 - The waits of `.appear` and `.summon` are separate. A try that fails does not count, and a server restart clears them.
 - `.summon` does not ask the other player first.
 
+## Credits
+
+The `.fast` commands come from [mod-quick-teleport](https://github.com/azerothcore/mod-quick-teleport), made by [kraftmatic](https://github.com/kraftmatic) and its [contributors](https://github.com/azerothcore/mod-quick-teleport/graphs/contributors), which in turn thanks Talamortis.
+
 ## License
 
 Released under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0), like most AzerothCore modules.
