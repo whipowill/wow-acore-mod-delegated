@@ -16,7 +16,6 @@ An AzerothCore module that lets ordinary players do a few things that normally t
 .fast arena        // go to the arena named in the config
 
 .appear Name       // go to a player, once per hour
-.summon Name       // bring a player to you, once per hour
 
 .delegated help        // list the commands that are switched on, with price and cooldown
 .delegated reset Name  // for GMs: end the cooldowns of a player
@@ -40,8 +39,8 @@ Copy `conf/Delegated.conf.dist` to `Delegated.conf` and switch on what you want 
 |---|---|---|
 | `Delegated.ChangeRace.Enable`, `.ChangeFaction.`, `.ChangeName.`, `.ChangeClass.` | `0` | `1` switches the command on. |
 | `Delegated.ChangeRace.Cost`, `.ChangeFaction.`, `.ChangeName.`, `.ChangeClass.` | `0` | Price in copper: `10000` is 1 gold. |
-| `Delegated.Appear.Enable`, `Delegated.Summon.Enable` | `0` | `1` switches the command on. |
-| `Delegated.Appear.Cooldown`, `Delegated.Summon.Cooldown` | `3600` | Seconds before the same character can use it again. `0` is no wait. |
+| `Delegated.Appear.Enable` | `0` | `1` switches the command on. |
+| `Delegated.Appear.Cooldown` | `3600` | Seconds before the same character can use it again. `0` is no wait. |
 | `Delegated.FastHome.Enable`, `Delegated.FastArena.Enable` | `0` | `1` switches the command on. |
 | `Delegated.FastHome.Place`, `Delegated.FastArena.Place` | `Dalaran`, `TheGreatArena` | Where they go: a name from the `game_tele` table. |
 
@@ -49,9 +48,9 @@ Copy `conf/Delegated.conf.dist` to `Delegated.conf` and switch on what you want 
 
 - Race, faction and name are paid when you ask for the change, and not refunded if you cancel. The class is paid when it changes.
 - `.fast` does not work in combat, in flight or in a battleground.
-- `.appear` and `.summon` are the GM commands themselves, so all their usual rules apply. Players can not use them on a GM account.
-- The waits of `.appear` and `.summon` are separate. A try that fails does not count, and a server restart clears them.
-- `.summon` does not ask the other player first.
+- `.appear` is the GM command itself, so all its usual rules apply. Players can not use it on a GM account.
+- A try of `.appear` that fails does not start the wait, and a server restart clears it.
+- There is no `.summon` for players, on purpose: with `.appear` the one who travels is the one who chose to.
 
 ## Credits
 

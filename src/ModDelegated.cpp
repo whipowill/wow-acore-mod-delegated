@@ -2,7 +2,7 @@
 //
 //   .changerace  .changefaction  .changename      the GM commands `.character changerace / changefaction / rename`, for yourself (done at the character selection screen)
 //   .changeclass <class>                          has no GM counterpart: done here, when you log out
-//   .appear  .summon                              the GM commands themselves: the switch only lets players use them, with a cooldown (see DelegatedAccess)
+//   .appear                                       the GM command itself: the switch only lets players use it, with a cooldown (see DelegatedAccess)
 //   .delegated help                               lists the commands that are switched on, with their price and cooldown
 //   .delegated reset [player]                     for GMs: that player's cooldowns are over
 //   .fast home  .fast arena                       to a fixed place, named in the config (took the place of the module mod-quick-teleport)
@@ -51,8 +51,7 @@ namespace
     std::unordered_map<ObjectGuid, uint8> s_newClass;           // asked for, done at the next logout
     // the commands with a cooldown: the core's name, what players type, the name in the config
     struct Limited { char const* core; char const* shown; char const* key; };
-    constexpr Limited LIMITED[] = { { "appear", ".appear", "Appear" }, { "summon", ".summon", "Summon" } };
-    constexpr std::size_t SUMMON = 1;
+    constexpr Limited LIMITED[] = { { "appear", ".appear", "Appear" } };
 
     std::unordered_map<ObjectGuid, std::array<time_t, std::size(LIMITED)>> s_lastUse;   // when each last worked; kept over a logout, not over a server restart
     std::unordered_map<ObjectGuid, std::string> s_notDone;      // why it was not done, told at the next login
@@ -323,7 +322,6 @@ public:
             { "FastHome",      ".fast home - travel to the home town" },
             { "FastArena",     ".fast arena - travel to the arena" },
             { "Appear",        ".appear <player> - go to a player" },
-            { "Summon",        ".summon <player> - bring a player to you" },
         };
 
         WorldSession const* session = handler->GetSession();
@@ -380,7 +378,7 @@ public:
             handler->PSendSysMessage("{} has no cooldown running.", who->GetName());
             return true;
         }
-        handler->PSendSysMessage("{} can use .appear and .summon again right away.", who->GetName());
+        handler->PSendSysMessage("{} can use .appear again right away.", who->GetName());
         if (Player* player = who->GetConnectedPlayer(); player && (!handler->GetSession() || handler->GetSession()->GetPlayer() != player))
             ChatHandler(player->GetSession()).SendSysMessage("A Game Master has reset your cooldowns: you can use the travel commands again.");
         return true;
@@ -469,13 +467,14 @@ public:
     }
 };
 
-// .appear / .summon stay the core's own commands, checks included. The core asks this hook whether somebody may see and use a command: false = yes, whatever the rank.
+// .appear stays the core's own command, checks included. The core asks this hook whether somebody may see and use a command: false = yes, whatever the rank.
+// .summon is left to Game Masters on purpose: .appear does the same, and there the one who travels is the one who chose to.
 class DelegatedAccess : public AllCommandScript
 {
 public:
     DelegatedAccess() : AllCommandScript("DelegatedAccess", { ALLCOMMANDHOOK_ON_TRY_EXECUTE_COMMAND, ALLCOMMANDHOOK_ON_BEFORE_IS_INVOKER_VISIBLE }) { }
 
-    // The cooldown of .appear and .summon, players only. The command is run from here, so that one that fails (wrong name, not allowed there) does not count.
+    // The cooldown of .appear, players only. The command is run from here, so that one that fails (wrong name, not allowed there) does not count.
     bool OnTryExecuteCommand(ChatHandler& handler, std::string_view cmdStr) override
     {
         if (_running || handler.IsConsole() || handler.GetSession()->GetSecurity() > SEC_PLAYER || !handler.GetSession()->GetPlayer())
@@ -492,9 +491,6 @@ public:
         std::size_t const which = itr - std::begin(LIMITED);
 
         Player* player = handler.GetSession()->GetPlayer();
-        std::string_view rest = cmdStr.substr(word.size());     // what follows the command: read the way the command itself does it, links in chat too
-        rest.remove_prefix(std::min(rest.find_first_not_of(' '), rest.size()));
-
         uint32 const wait = sConfigMgr->GetOption<uint32>(std::string("Delegated.") + itr->key + ".Cooldown", 3600);
         if (!wait)
             return true;
@@ -507,26 +503,12 @@ public:
             return false;
         }
 
-        ObjectGuid traveler = guid;                             // who should be on the way afterwards
-        if (which == SUMMON)
-        {
-            PlayerIdentifier named;
-            if (rest.empty())
-            {
-                Optional<PlayerIdentifier> const selected = PlayerIdentifier::FromTarget(&handler);
-                traveler = selected ? selected->GetGUID() : ObjectGuid::Empty;
-            }
-            else
-                traveler = Acore::Impl::ChatCommands::ArgInfo<PlayerIdentifier>::TryConsume(named, &handler, rest) ? named.GetGUID() : ObjectGuid::Empty;
-        }
-
         handler.SetSentErrorMessage(true);                      // the core clears it when it runs the command and sets it again when that fails
         _running = true;
         Acore::ChatCommands::TryExecuteCommand(handler, cmdStr);
         _running = false;
-        // The commands do not notice when the journey itself is refused (a disabled dungeon, say): then nobody is on the way. Somebody offline is just moved.
-        Player* moved = ObjectAccessor::FindConnectedPlayer(traveler);
-        if (!handler.HasSentErrorMessage() && (moved ? moved->IsBeingTeleported() : which == SUMMON))
+        // The command does not notice when the journey itself is refused (a disabled dungeon, say): then the player is not on the way.
+        if (!handler.HasSentErrorMessage() && player->IsBeingTeleported())
             s_lastUse[guid][which] = now;                       // a new entry starts at 0 for the others
         return false;                                           // done already
     }
